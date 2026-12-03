@@ -34,7 +34,7 @@ bn_dir <- "/media/will/Timbermill/Bird_Anuran_ARUs"
 
 # Path to save your new .wav output files 
 # output_dir <- "C:/NCSU/Data/BirdNet_Validations"
-output_dir <- "/media/will/Timbermill/BirdNet_Validations/MinConf_025_Shiny"
+output_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_Shiny_Frogs_Round2"
 
 # Directory for the summary
 csv_dir <- "/home/will/NCSU/R_Code/Timbermill_BirdNet/Data"
@@ -85,7 +85,8 @@ glimpse(classif)
 # How many species?
 classif |>
   count(Species) |> 
-  arrange(-n)
+  arrange(-n) |> 
+  print(n = Inf)
 
 # What dates have been surveyed?
 classif |> 
@@ -114,6 +115,15 @@ species_list <- classif |>
 # View
 print(species_list)
 
+# (Optional) shorter list of species to include
+species_list <- c(
+  "Eastern Narrow_mouthed Toad",
+  "Pickerel Frog",
+  "Swainsons Warbler",
+  "Yellow_throated Vireo",
+  "Northern Parula"
+)
+
 # (Optional) List of species to remove
 drop_sp <- c(
   "American Crow", 
@@ -134,7 +144,7 @@ classif_common <- classif |>
   filter(!Species %in% drop_sp) 
 # View
 glimpse(classif_common)
-
+classif_common |> count(Species) |> arrange(-n) |> print(n = Inf)
 # Add in the ARU metadata 
 # aru_info <- read.csv(path("Data", metadata_file))
 # glimpse(aru_info)
@@ -208,7 +218,7 @@ for(s in 1:length(species_list)){
 # 2.2) Prepare to subsample ----------------------------------------------------
 
 # Define how many birds I want to validate 
-n_sample <- 100
+n_sample <- 500
 
 # Define the rows to validate
 class_to_valid <- classif_weighted |>

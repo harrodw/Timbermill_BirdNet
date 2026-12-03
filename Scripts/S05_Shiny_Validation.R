@@ -77,6 +77,8 @@ add_sp <- c(
   "Turbine Boom",
   "Rain",
   "Southern Leopard Frog",
+  "Southern Cricket Frog",
+  "Carpenter Frog",
   "Background"
 )
 

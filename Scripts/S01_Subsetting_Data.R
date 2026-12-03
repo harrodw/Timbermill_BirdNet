@@ -95,7 +95,7 @@ min_days_dat
 ################################################################################
 
 # Path to output wd
-out_wd <- "/home/will/NCSU/Data"
+out_wd <- "/media/will/Timbermill"
 
 # Large recordings are over 100 MB
 lrg_fil_sze <-  fs_bytes("100M")
@@ -106,7 +106,7 @@ min_days
 
 # Define how many audio files to pull(either minimum days or mannually)
 n_recs <- min_days
-n_recs <- 20
+n_recs <- 14
 
 # Create a folder for subsetted data
 out_dir <- path(out_wd, "Subsetted_ARU_Data")
@@ -136,7 +136,7 @@ for(i in 1:n_arus){
   # List the recordings made by that ARU during the day
   recordings <- dir_info(aru_path) |> 
     tibble() |> 
-    filter(size > lrg_fil_sze) |> 
+    # filter(size > lrg_fil_sze) |> 
     select(path) |> 
     mutate(day = str_extract(basename(path), "\\d{8}"))
   
