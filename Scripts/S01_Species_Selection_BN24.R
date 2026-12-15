@@ -20,12 +20,13 @@ rm(list = ls())
 # Load packages
 library(tidyverse)
 library(birdnetR)
+library(fs)
 
 # Set Seed
 set.seed(27606)
 
 # Read in the total list of species
-all_species <- read.csv("/home/will/NCSU/Data/BirdNET_Info/all_species_metadata.csv")
+all_species <- read.csv("Data/all_species_metadata.csv")
 
 # View the structure
 glimpse(all_species)

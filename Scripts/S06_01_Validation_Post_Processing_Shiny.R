@@ -28,189 +28,140 @@ set.seed(27606)
 
 # 1.2) File directories (Change these for your device) -------------------------
 
-# Directory where the BirdNet validations are housed
-bn_dir <- "/media/will/Timbermill/Bird_Anuran_ARUs"
+# Path to the BirdNet validations
+valid_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_BN_V3_2026"
 
-# Directory where the validation summaries are held
-dat_dir <-  "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_Shiny_Frogs_Round2"
+# 1.3) Subset the audio summaries ----------------------------------------------
 
-# Output for the new training Data 
-# out_dir <- "/home/will/NCSU/Data/BirdNet_Training/MinConf_025_Shiny"
-out_dir <- "/home/will/NCSU/Data/BirdNet_Training/MinConf_025_Shin"
+# Read in the BirdNet output
+bn_out_raw <-  read_csv("Data/bn_naive_species_summary_3_0.csv")
+glimpse(bn_out_raw)
 
-# See what files are in the data directory
-dir_ls(dat_dir)
+# Read in the validations 
+valid_raw <- read_csv(path(valid_dir, "birdnet_validations_2026_v3.csv"))
+glimpse(valid_raw)
 
-# Read in the validations .csv
-bn_valid <- read_csv(path(dat_dir, "birdnet_validations.csv"))
-# View
-glimpse(bn_valid)
+# Read in the confidence thresholds 
+conf_thresh_raw <- read_csv("Data/BirdNet_Thresholds - V3.0.csv")
+glimpse(conf_thresh_raw)
 
 ################################################################################
-# 2) Read in the audio files ###################################################
+# 2) Clean the datasets ########################################################
 ################################################################################
+
+# 2.1) Clean the validation data -----------------------------------------------
+glimpse(valid_raw)
+valid_raw |> filter(!is.na(true.positive)) |>  count(common.name, true.positive) |> print(n = Inf)
 
 # File the data to the validated files 
-bn_validated <- bn_valid |> 
-  rename(Other.Sp0 = Species) |> 
+# Note, some files were removed because they were double validated 
+valid <- valid_raw |> 
+  rename(other.sp0 = common.name) |> 
+  select(starts_with("other.sp"),  true.positive, start.sec, audio.file) |> 
+  pivot_longer(cols = starts_with("other.sp"), names_to = "sound.id", values_to = "common.name") |> 
   mutate(
-    across(.cols = starts_with("Other.Sp"), .fns = ~ str_replace_all(., " ", "_")),
-    Hour = str_pad(Rec.Hour, width = "2", side = "left", pad = "0"),
-    Start.Sec = str_pad(Start.Sec, width = "4", side = "left", pad = "0"),
-    End.Sec = str_pad(End.Sec, width = "4", side = "left", pad = "0")
+    sound.id = as.numeric(str_extract(sound.id, "\\d{1}")) + 1
     ) |> 
-  select(File, Plot, Date, Hour, Start.Sec, End.Sec, True.Positive, Confidence, starts_with("Other.sp")) |> 
-  pivot_longer(cols = starts_with("Other.Sp"), names_to = "Sound.ID", values_to = "Species") |> 
-  mutate(
-    Sound.ID = as.numeric(str_extract(Sound.ID, "\\d{1}")) + 1,
-    Confidence = str_pad(str_remove_all(as.character(Confidence), "\\."), width = 3, side = "left", pad = "0") 
-    ) |> 
-  filter(!is.na(Species)) |> 
-  filter(Sound.ID > 1 | True.Positive == 1) |> 
-  # OPTIONAL: change L. palustris to L. sphenocephalus
-  mutate(Species = case_when(
-    Species == "Pickerel_Frog" ~ "Southern_Leopard_Frog", 
-    TRUE ~ Species
-    ))
+  filter(!is.na(common.name)) |>
+  mutate(true.positive = case_when(sound.id > 1 ~ 1, TRUE ~ true.positive)) |> 
+  filter(!is.na(true.positive)) |>
+  select(common.name, true.positive, start.sec, audio.file) 
 
 # View
+glimpse(valid)
+valid |> count(common.name, true.positive) |> print(n = Inf)
+
+# 2.2) Clean the confidence thresholds -----------------------------------------
+glimpse(conf_thresh_raw)
+
+# Quick cleaning 
+conf_thresh <-  conf_thresh_raw |> 
+  filter(!is.na(threshold)) |> 
+  mutate(latin.name = paste(genus, species)) |> 
+  select(latin.name, threshold)
+
+# View
+conf_thresh |>  arrange(-threshold) |> print(n = Inf)
+
+################################################################################
+# 3) Combine and filter the full birdnet data ##################################
+################################################################################
+
+# Join the other datasets 
+bn_joined <- bn_out_raw |> 
+  left_join(valid, by = c("common.name", "start.sec", "audio.file")) |> 
+  left_join(conf_thresh, by = c("latin.name")) |> 
+  mutate(
+    threshold = replace_na(threshold, 1)
+         )
+
+# View
+glimpse(bn_joined)
+bn_joined |> count(common.name, true.positive) |> print(n = Inf)
+
+# Isolate the known true positives 
+bn_validated <- bn_joined |> 
+  filter(true.positive == 1)
 glimpse(bn_validated)
 
-# List of validated species
-bn_validated |> count(Species) |> arrange(-n) |> print(n = Inf)
-  
-# Make a list of species that we want to use for training data 
-training_sp <-  c(
-  # Frogs
-  "Pine_Woods_Treefrog",
-  "Squirrel_Treefrog",
-  "Green_Treefrog",
-  "Eastern_Narrow_mouthed_Toad",
-  "Southern_Leopard_Frog",
-  # "Carpenter_Frog",
-  "Southern_Cricket_Frog",
-  # Birds
-  # Anthrophony
-  "Turbine_Woosh",
-  "Turbine_Mechanical",
-  # Geophony
-  "Rain"
-)
+# Filter based on the confidence threshold 
+bn_flt <- bn_joined |> 
+  filter(
+    is.na(true.positive) &   # Removes the true negatives and the known positives to prevent them from being duplicated      
+    confidence >= threshold, # Remove the recordings bellow the threshold 
+  ) |> 
+  bind_rows(bn_validated) |> 
+  arrange(date, hour, start.sec, plot, taxonomic.group, common.name)
 
-# Filter the data to only those species
-bn_training <-  bn_validated |> 
-  filter(Species %in% training_sp)
 # View
-glimpse(bn_training)
-
-# Count of species for training data 
-bn_training |> count(Species) |> arrange(-n) |> print(n = Inf)
-
-# Function to pull the audio files 
-extract_training_audio <- function(File, Hour, Start.Sec, End.Sec, Plot, Date, Confidence, Species, out_dir, ...) {
-  
-  # Paths to the audio training data output
-  species_out_dir <- path(out_dir, Species)
-  new_file_name <- paste0(Species, "_", Confidence, "_", Plot, "_", Date, "_H", Hour, "_S", Start.Sec, "_E", End.Sec, ".wav")
-  new_audio_file <- path(species_out_dir, new_file_name)  
-  
-  # Create a folder for each species if it doesn't yet exist
-  if (!dir.exists(species_out_dir)) {
-    dir_create(species_out_dir)
-  }
-  
-  # Only copy if the file doesn't exist 
-  if(!file.exists(new_audio_file)){
-  
-  # Read in the audio file that contains our sound of interest
-  wav_tmp <- readWave(
-    filename = File,
-    from = as.numeric(Start.Sec),
-    to = as.numeric(End.Sec),
-    units = "seconds"
-  )
-  
-  # Copy it to a new location
-    writeWave(
-      object = wav_tmp,
-      filename = new_audio_file
-    )
-    
-  } # End check for file overwrite
-  
-} # End function
-
-# Run across all rows
-pwalk(bn_training, extract_training_audio, out_dir = out_dir)
+glimpse(bn_flt)
+bn_flt |> count(common.name) |> print(n = Inf)
 
 ################################################################################
-# 3) View when and where additional training data can be found for these species 
+# 4) Find if there are plots with few detections for revaldiation ##############
 ################################################################################
 
-# Training audio directory
-train_dir <- "/home/will/NCSU/Data/BirdNet_Training/MinConf_025_Shiny"
+# 4.1) Find the species with few days of detections ----------------------------
 
-# Individual species training directoryies
-sp_train_dirs <- dir_ls(train_dir)
+# Define the minimum number of acceptable detection at a site 
+min_dct <- 2
 
-# All training files
-train_snips  <-  dir_ls(sp_train_dirs)
-head(train_snips)
+# Find the species that were detected fewer than that many times at a site 
+dct_by_plt_day <- bn_flt |> 
+  distinct(common.name, plot, date) |> 
+  count(common.name, plot, name = "n.dct") |> 
+  mutate(species.plot = paste(common.name, plot)) |> 
+  filter(n.dct <= min_dct)
 
-# Extract the relevant info
-train_snips_dat <-  tibble(
-  file = train_snips,
-  species = str_replace_all(basename(dirname(file)), "_", " "),
-  plot = str_extract(file, "[A-Z]{2}\\d{2}"),
-  date = ymd(str_extract(file, "\\d{8}")),
-  hour = as.numeric(str_remove(str_extract(file, "H\\d{2}"), "H"))
-)
-glimpse(train_snips_dat)
+# separate the single from the double detection days 
+sp_dct_day_one <- dct_by_plt_day |> filter(n.dct == 1)
+sp_dct_day_low <- dct_by_plt_day |> filter(n.dct > 1)
 
-# List of species to keep 
-keep_sp <-  c("Eastern Narrow mouthed Toad", 
-              "Green Treefrog", 
-              "Pine Woods Treefrog", 
-              "Southern Cricket Frog", 
-              "Southern Leopard Frog", 
-              "Squirrel Treefrog")
-
-train_dat_keep <- train_snips_dat |> 
-  filter(species %in% keep_sp)
-
-# View counts by plot 
-train_dat_keep |> 
-  count(species, plot) |> 
-  arrange(species, -n) |> 
-  filter(n > 1) |> 
+# View
+sp_dct_day_one |> 
+  select(-species.plot) |> 
+  print(n = Inf)
+sp_dct_day_low |> 
+  select(-species.plot) |> 
   print(n = Inf)
 
-# View counts by date 
-train_dat_keep |> 
-  count(species, date) |> 
-  arrange(species, -n) |> 
-  filter(n > 1) |> 
-  print(n = Inf)
+# Remove the detections from species that were only detected on a single day
+bct_no_single_days <- bn_flt |> 
+  mutate(species.plot = paste(common.name, plot)) |> 
+  filter(!species.plot %in% sp_dct_day_one$species.plot) |> 
+  mutate(recheck = case_when(
+    species.plot %in% sp_dct_day_low$species.plot ~ 1,
+    TRUE ~ 0
+  )) |> 
+  select(-species.plot)
 
-# View counts by both 
-train_dat_keep |> 
-  count(species, date, plot) |> 
-  arrange(species, -n) |> 
-  filter(n > 1) |> 
-  print(n = Inf)
+# View
+glimpse(bct_no_single_days)
+bct_no_single_days |> count(common.name, plot) |> print(n = Inf)
 
-# View counts by hour 
-train_dat_keep |> 
-  count(species, hour) |> 
-  arrange(species, -n) |> 
-  filter(n > 1) |> 
-  print(n = Inf)
+# Where do I need to recheck? How many?
+bct_no_single_days |> filter(recheck == 1) |> count(common.name, plot) |> print(n = Inf)
+bct_no_single_days |> filter(recheck == 1) |> nrow()
 
-# Plot counts by date 
-train_dat_keep |>
-  count(species, date) |> 
-  ggplot() +
-  geom_col(aes(x = date, y = n)) +
-  theme_classic() +
-  facet_wrap(~species)
+# 4.2) Pull those files to be manually validated -------------------------------
 

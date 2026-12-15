@@ -27,9 +27,9 @@ rm(list = ls())
 # # Check the csv to make sure everything is saved
 # csv_path <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_Shiny/birdnet_validations.csv"
 # bn_valid <- read_csv(csv_path)
-# bn_valid |> count(Species, True.Positive) |> print(n = Inf)
+# bn_valid |> count(common.name, true.positive) |> print(n = Inf)
 # bn_valid |> 
-#   select(Species, starts_with("Other.Sp")) |>
+#   select(common.name, starts_with("other.sp")) |>
 #   distinct() |> 
 #   print(n = Inf)
 # #####################################################
@@ -37,10 +37,10 @@ rm(list = ls())
 # File Paths (Change these for your device) ------------------------------------
 
 # Set the audio working directory
-default_audio_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_Shiny"
+default_audio_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_BN_V3_2026"
 
 # Name of the validation data 
-default_valid_file <- "birdnet_validations.csv"
+default_valid_file <- "birdnet_validations_2026_v3.csv"
 
 # Set working directory to the script's location
 if (interactive() && requireNamespace("rstudioapi", quietly = TRUE)) {
@@ -60,14 +60,14 @@ save_rate <- 1
 # Set to TRUE when deploying: hides the path boxes and always uses the default folder and file
 hosted <- FALSE
 
-# Confidence probability for the logistic regression
+# confidence probability for the logistic regression
 log_reg_prob <- 0.95
 
 # Size of logistic regression stimulated data
 sim_dat_size <- 1000
 
 # Options for the validation status
-valid_status_choices <- c("Validate all Audio Files", "Check Previously Validated Audio Files")
+valid_status_choices <- c("Validate all Audio Files", "Validate New Audio Files", "Check Previously Validated Audio Files")
 
 # Other sounds to add that aren't currently in the classifier output
 # These are for training new classifiers
@@ -76,9 +76,6 @@ add_sp <- c(
   "Turbine Mechanical",
   "Turbine Boom",
   "Rain",
-  "Southern Leopard Frog",
-  "Southern Cricket Frog",
-  "Carpenter Frog",
   "Background"
 )
 
@@ -182,7 +179,7 @@ ui <- page_fluid(
            selectInput(
              "validation_status", 
              label =  NULL,
-             choices = valid_status_choices[1],
+             choices = valid_status_choices[1:2],
              selected = "Validate all Audio Files",
              width = "100%"
            )), # End validation choice
@@ -195,12 +192,12 @@ ui <- page_fluid(
   
   # Start the display row
   fluidRow(
-    # Plot the vocalization spectrogram
+    # plot the vocalization spectrogram
     column(8, class = "mt-1",
            plotOutput("spectro_plot", height = "380px")
     ), # End spectro plot
     
-    # Plot the progress
+    # plot the progress
     column(4, class = "mt-1",
            fluidRow(
              card_body(padding = 0,
@@ -420,9 +417,9 @@ server <- function(input, output, session) {
     
     # Set column types only for columns that exist in this file
     hdr <- names(read_csv(file_path, n_max = 0, show_col_types = FALSE))
-    chr_cols <- intersect(c(paste0("Other.Sp", 1:5), "Call.Type", "Validated.By", "Validated.Time"), hdr)
+    chr_cols <- intersect(c(paste0("other.sp", 1:5), "call.type", "validated.by", "validated.time"), hdr)
     col_spec <- c(setNames(rep(list(col_character()), length(chr_cols)), chr_cols),
-                  list(True.Positive = col_double()))
+                  list(true.positive = col_double()))
     
     # Clean the validation data
     birds_to_valid <- read_csv(
@@ -431,25 +428,25 @@ server <- function(input, output, session) {
       col_types = do.call(cols, col_spec)
     ) |>
       # New.File.Name breaks ties so Voc.ID is the same every time the file is loaded
-      arrange(Species, -Confidence, New.File.Name) |>
-      group_by(Species) |>
+      arrange(common.name, -confidence, new.audio.file) |>
+      group_by(common.name) |>
       mutate(Voc.ID = 1:n()) |>
       ungroup() |>
-      mutate(Confidence = round(Confidence, 2),
-             Confidence = ifelse(Confidence == 1, 0.99, Confidence),
-             True.Positive = as.numeric(True.Positive),
-             across(starts_with("Other.Sp"), as.character),
+      mutate(confidence = round(confidence, 2),
+             confidence = ifelse(confidence == 1, 0.99, confidence),
+             true.positive = as.numeric(true.positive),
+             across(starts_with("other.sp"), as.character)
              # Optional: Rename file paths (Comment Out)
-             New.File.Path = str_replace(New.File.Path, "/media/will/Timbermill/", "/home/will/NCSU/Data/")
+             # new.audio.file = str_replace(new.audio.file, "/media/will/Timbermill/", "/home/will/NCSU/Data/")
       )
     
     # Make sure the columns the app writes to exist
-    for(col in c(paste0("Other.Sp", 1:5), "Call.Type", "Validated.By", "Validated.Time")){
+    for(col in c(paste0("other.sp", 1:5), "call.type", "validated.by", "validated.time")){
       if(!col %in% names(birds_to_valid)) birds_to_valid[[col]] <- NA_character_
     }
     
     # Species in the classifier output (extra sounds only go in the "other" list)
-    sp_ls <- sort(unique(birds_to_valid$Species))
+    sp_ls <- sort(unique(birds_to_valid$common.name))
     
     # Store everything the rest of the app needs
     valid_ssion(birds_to_valid)
@@ -483,9 +480,11 @@ server <- function(input, output, session) {
     
     # Filter to a species. Previously validated rows, or the ones still to do
     if(input$validation_status == "Check Previously Validated Audio Files"){
-      data <- valid_ssion() |> filter(Species == input$species & !is.na(True.Positive))
+      data <- valid_ssion() |> filter(common.name == input$species & !is.na(true.positive))
+    } else if(input$validation_status == "Validate New Audio Files"){
+      data <- valid_ssion() |> filter(common.name == input$species & is.na(true.positive))
     } else {
-      data <- valid_ssion() |> filter(Species == input$species)
+      data <- valid_ssion() |> filter(common.name == input$species)
     }
     
   }) # End validation status selection
@@ -494,7 +493,7 @@ server <- function(input, output, session) {
   # belongs to. (It used to live in a hidden input, which made a round trip to the 
   # browser and back; during a species switch that round trip left the OLD ID in place, 
   # so the app briefly showed, and loaded, the wrong recording before the right one.)
-  voc_sel <- reactiveVal(NULL)    # list(species = ..., id = ...)
+  voc_sel <- reactiveVal(NULL)   
   
   # ID of the selected vocalization. Ignores a selection that belongs to another species
   current_voc <- reactive({
@@ -523,9 +522,9 @@ server <- function(input, output, session) {
   # Choices for the validation type: "Previously Validated" only if this species has some
   status_choices <- function() {
     n_validated <- valid_ssion() |> 
-      filter(Species == input$species, !is.na(True.Positive)) |> 
+      filter(common.name == input$species, !is.na(true.positive)) |> 
       nrow()
-    if(n_validated > 0) valid_status_choices else valid_status_choices[1]
+    if(n_validated > 0) valid_status_choices else valid_status_choices[1:2]
   }
   
   # Species changed: update the choices and reset to Validate All
@@ -566,7 +565,7 @@ server <- function(input, output, session) {
     }
     
     # Start at the first recording that hasn't been validated yet (or the first one)
-    unval_ids <- selected_species() |> filter(is.na(True.Positive)) |> pull(Voc.ID)
+    unval_ids <- selected_species() |> filter(is.na(true.positive)) |> pull(Voc.ID)
     start_id <- if(length(unval_ids) > 0) unval_ids[1] else head(new_voc_list, 1)
     
     # Select the starting recording (nothing if the list is empty)
@@ -577,7 +576,7 @@ server <- function(input, output, session) {
   # Update the total number of vocalizations
   total_voc <- reactive({
     req(input$species, valid_ssion())
-    valid_ssion() |> filter(Species == input$species) |> pull(Voc.ID) |> max()
+    valid_ssion() |> filter(common.name == input$species) |> pull(Voc.ID) |> max()
   }) # End total vocalization reactivity
   
   # Update the ID of the vocalization
@@ -623,8 +622,7 @@ server <- function(input, output, session) {
     if(nrow(vocal) == 1) current_rec(vocal)
   })
   
-  # The recording on display. (No debounce needed now: the selection can no longer be 
-  # briefly out of date when the species changes)
+  # The recording on display
   rec_d <- reactive(current_rec())
   
   # The file on display (changes only when the file path changes; used for the audio)
@@ -632,14 +630,13 @@ server <- function(input, output, session) {
   observe({
     rec <- rec_d()
     req(rec)
-    current_path(rec$New.File.Path)
+    current_path(rec$new.audio.file)
   })
   
-  # Read the waveform once per file. The last file read is remembered, so re-labeling
-  # the same recording redraws the plot without reading the file again
+  # Read the wav
   last_wav <- list(path = NULL, wav = NULL)
   current_wav <- reactive({
-    wav_file <- rec_d()$New.File.Path
+    wav_file <- rec_d()$new.audio.file
     req(wav_file)
     if(is.na(wav_file) || !file.exists(wav_file)) return(NULL)
     if(!identical(wav_file, last_wav$path)){
@@ -661,24 +658,27 @@ server <- function(input, output, session) {
       return(
         ggplot() +
           annotate("text", x = 0, y = 0, size = 5,
-                   label = paste("Audio file not found:\n", vocal$New.File.Path)) +
+                   label = paste("Audio file not found:\n", vocal$new.audio.file)) +
           theme_void()
       )
     }
     
     # Define the confidence score
-    conf <- vocal$Confidence
+    conf <- vocal$confidence
     
     # Define the plot 
-    plt_id <- vocal$Plot
+    plt_id <- vocal$plot
     
     # Date 
-    date <- ymd(vocal$Date)
+    date <- ymd(vocal$date)
+    
+    # Time 
+    rec_time <- vocal$rec.type
     
     # Check if the species has been confirmed at the plot. isolate() so this is 
     # worked out when the recording changes, not after every validation
     prev_plt_voc_cnt <- isolate(valid_ssion()) |> 
-      filter(Species == vocal$Species, Plot == plt_id, True.Positive == 1) |> 
+      filter(common.name == vocal$common.name, plot == plt_id, true.positive == 1) |> 
       nrow()
     
     # Make a title based on whether or not that species has been previously seen
@@ -689,7 +689,7 @@ server <- function(input, output, session) {
     )
     
     # Define how you previously labeled the recording
-    pos_status <- vocal$True.Positive
+    pos_status <- vocal$true.positive
     post_status_ttl <- ifelse(
       test = is.na(pos_status),
       yes = "",
@@ -704,7 +704,7 @@ server <- function(input, output, session) {
       dB = "max0",
       palette = function(n) hcl.colors(n, "inferno"),
       collevels = seq(-75, -10, 1),
-      main = paste("Confidence: ", conf, " | ", date, prev_plt_ttl, post_status_ttl),
+      main = paste("confidence: ", conf, " | ", date, rec_time, prev_plt_ttl, post_status_ttl),
       cexlab = 1.3,
       cexaxis = 1.3
     )  # End spectrogram creation
@@ -725,10 +725,10 @@ server <- function(input, output, session) {
     
     # Validated rows for this species
     validated <- valid_ssion() |> 
-      filter(Species == input$species & !is.na(True.Positive))
+      filter(common.name == input$species & !is.na(true.positive))
     
     # Need at least one true AND one false positive to fit the model
-    if(n_distinct(validated$True.Positive) < 2){
+    if(n_distinct(validated$true.positive) < 2){
       return(
         # Blank plot if the model can't be fit yet
         ggplot() +
@@ -740,18 +740,18 @@ server <- function(input, output, session) {
     }
     
     # Model how confidence scores relate to true positive probability
-    logit_reg_mod <- glm(True.Positive ~ Confidence,
+    logit_reg_mod <- glm(true.positive ~ confidence,
                          data = validated,
                          family = binomial(link = "logit"))
     
     B0 <- coef(logit_reg_mod)[["(Intercept)"]]
-    B1 <- coef(logit_reg_mod)[["Confidence"]]
+    B1 <- coef(logit_reg_mod)[["confidence"]]
     
     # Simulate predicted values 
     logit_reg_pred <- tibble(
-      Confidence = seq(from = 0, to = 1, length.out = sim_dat_size)
+      confidence = seq(from = 0, to = 1, length.out = sim_dat_size)
     ) |> 
-      mutate(Pred.Val = plogis(B0 + B1*Confidence))
+      mutate(Pred.Val = plogis(B0 + B1*confidence))
     
     # Solve for the confidence where probability equals our acceptable minimum
     threshold <- (qlogis(log_reg_prob) - B0)/B1
@@ -763,10 +763,10 @@ server <- function(input, output, session) {
       round(max(threshold, 0), 2)
     }
     
-    # Plot the logistic regression
+    # plot the logistic regression
     logit_reg_pred |> 
       ggplot() +
-      geom_line(aes(x = Confidence, y = Pred.Val),  col = pie_pal[2], linewidth  = 1.5, alpha = 0.6) +
+      geom_line(aes(x = confidence, y = Pred.Val),  col = pie_pal[2], linewidth  = 1.5, alpha = 0.6) +
       geom_hline(yintercept = log_reg_prob, linetype = "dashed") +
       labs(
         title = paste0(log_reg_prob*100, "% True Positive Threshold: ", threshold_label),
@@ -790,19 +790,19 @@ server <- function(input, output, session) {
     
     # Count how many snippets are in each validation status
     progress_dat <- valid_ssion() |> 
-      filter(Species == input$species) |>
-      mutate(True.Positive = case_when(is.na(True.Positive) ~ "Not Validated",
-                                       True.Positive == 1 ~ "True Positive",
-                                       True.Positive == 0 ~ "False Positive")) |> 
-      mutate(True.Positive = factor(True.Positive, 
+      filter(common.name == input$species) |>
+      mutate(true.positive = case_when(is.na(true.positive) ~ "Not Validated",
+                                       true.positive == 1 ~ "True Positive",
+                                       true.positive == 0 ~ "False Positive")) |> 
+      mutate(true.positive = factor(true.positive, 
                                     levels = c("Not Validated", 
                                                "True Positive", 
                                                "False Positive"))) |> 
-      count(True.Positive, .drop = FALSE)
+      count(true.positive, .drop = FALSE)
     
-    # Plot progress
+    # plot progress
     progress_dat |> 
-      ggplot(aes(x = "", y = n, fill = True.Positive, col = True.Positive)) +
+      ggplot(aes(x = "", y = n, fill = true.positive, col = true.positive)) +
       geom_col(width = 1) +
       # Put the count in the middle of each slice (blank if the count is 0)
       geom_text(aes(label = ifelse(n > 0, n, "")),
@@ -866,18 +866,18 @@ server <- function(input, output, session) {
     current_validation <- valid_ssion()
     
     # Only the row being validated
-    row <- current_validation$Species == input$species & current_validation$Voc.ID == as.numeric(current_voc())
+    row <- current_validation$common.name == input$species & current_validation$Voc.ID == as.numeric(current_voc())
     req(any(row))
     
     # Record the validation, call type, who did it, and when
-    current_validation$True.Positive[row] <- value
-    current_validation$Call.Type[row] <- if(value == 1 && length(input$voc_type) > 0) {
+    current_validation$true.positive[row] <- value
+    current_validation$call.type[row] <- if(value == 1 && length(input$voc_type) > 0) {
       paste(input$voc_type, collapse = "; ")
     } else {
       NA_character_
     }
-    current_validation$Validated.By[row] <- validator()
-    current_validation$Validated.Time[row] <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+    current_validation$validated.by[row] <- validator()
+    current_validation$validated.time[row] <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
     
     # List of other species selected (up to 5, padded with NA)
     other_sp_ls <- head(input$other_species, 5)
@@ -885,7 +885,7 @@ server <- function(input, output, session) {
     
     # Assign those to the other species columns
     for(i in 1:5) {
-      current_validation[[paste0("Other.Sp", i)]][row] <- other_sp_ls[i]
+      current_validation[[paste0("other.sp", i)]][row] <- other_sp_ls[i]
     }
     
     # Update the data 
@@ -908,7 +908,7 @@ server <- function(input, output, session) {
     req(nrow(vocal) == 1)
     
     # Other species saved for this recording (empty if none)
-    saved <- as.character(unlist(vocal[1, paste0("Other.Sp", 1:5)]))
+    saved <- as.character(unlist(vocal[1, paste0("other.sp", 1:5)]))
     saved <- saved[!is.na(saved)]
     
     # Choices (without the species being validated) and the saved selection together
@@ -917,7 +917,7 @@ server <- function(input, output, session) {
                          selected = saved)
     
     # Call type saved for this recording (default "Song" if not set yet)
-    ct <- vocal$Call.Type[1]
+    ct <- vocal$call.type[1]
     updateSelectizeInput(session, "voc_type",
                          selected = if(is.na(ct)) "Song" else strsplit(ct, "; ")[[1]])
     

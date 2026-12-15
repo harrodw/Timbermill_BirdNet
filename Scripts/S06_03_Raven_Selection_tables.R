@@ -105,7 +105,9 @@ sclt_tbls |> count(species) |> print(n = Inf)
 sclt_tbls_cleaned <- sclt_tbls |> 
   mutate(species = case_when(
     species %in% c("DREF", "DRFE") ~ "Pine_Woods_Treefrog",
-    species %in% c("GACA", "Eastern_Narrow_Mouthed_Toad") ~ "Eastern_Narrow_mouthed_Toad",
+    species %in% c("DRSQ") ~ "Squirrel_Treefrog",
+    species %in% c("GACA", "DRCA", "Eastern_Narrow_Mouthed_Toad") ~ "Eastern_Narrow_mouthed_Toad",
+    species %in% c("DRCI") ~ "Green_Treefrog",
     TRUE ~ species
   ),
   date = str_extract(wav.file, "\\d{8}"),
@@ -123,6 +125,18 @@ plot_audio_dirs <-  dir_ls(bn_dir)
 all_audio_dirs <- dir_ls(plot_audio_dirs)
 head(all_audio_dirs)
 
+# When were ARUs active?
+tibble(
+  audio.file.path = all_audio_dirs,
+  plot = basename(dirname(audio.file.path)),
+  wav.file = basename(audio.file.path),
+  date = ymd(str_extract(wav.file, "\\d{8}"))
+ ) |> 
+  group_by(plot) |> 
+  summarise(date = max(date)) |> 
+  arrange(plot, date) |> 
+  print(n = Inf)
+
 # Turn those into a tibble
 audio_dirs_tbl <- tibble(
   audio.file.path = all_audio_dirs,
@@ -131,6 +145,7 @@ audio_dirs_tbl <- tibble(
   ) |> 
   filter(wav.file %in% sclt_tbls_cleaned$wav.file)
 glimpse(audio_dirs_tbl)
+
 
 # Join the full file paths 
 sclt_tbls_pathed <- sclt_tbls_cleaned |>  
