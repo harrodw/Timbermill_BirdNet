@@ -3,7 +3,8 @@
 # BirdNet R workflow, Script 5 of 10
 # Author: Will Harrod
 # Date Created: 2025-12-23
-################################################################################
+################################################
+################################
 
 # Note: Once the file paths in this script have been modified to your device, press:
 # Control/Command + Shift + Enter to run the Shiny App
@@ -23,24 +24,13 @@ library(bslib)
 # Clear environments
 rm(list = ls())
 
-# ############# Comment out ############################
-# # Check the csv to make sure everything is saved
-# csv_path <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_Shiny/birdnet_validations.csv"
-# bn_valid <- read_csv(csv_path)
-# bn_valid |> count(common.name, true.positive) |> print(n = Inf)
-# bn_valid |> 
-#   select(common.name, starts_with("other.sp")) |>
-#   distinct() |> 
-#   print(n = Inf)
-# #####################################################
-
 # File Paths (Change these for your device) ------------------------------------
 
 # Set the audio working directory
-default_audio_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_BN_V3_2026"
+default_audio_dir <- "/home/will/NCSU/Data/BirdNet_Validations/MinConf_025_BN_V3_2026_ReValidation"
 
 # Name of the validation data 
-default_valid_file <- "birdnet_validations_2026_v3.csv"
+default_valid_file <- "bn_revalidations_2026_v3.csv"
 
 # Set working directory to the script's location
 if (interactive() && requireNamespace("rstudioapi", quietly = TRUE)) {
@@ -51,6 +41,14 @@ if (interactive() && requireNamespace("rstudioapi", quietly = TRUE)) {
 if (!dir.exists("www")) {
   dir.create("www")
 }
+
+# ############# Comment out ############################
+# # Check the csv to make sure everything is saved
+# bn_valid <- read_csv(path(default_audio_dir, default_valid_file))
+# glimpse(bn_valid)
+# bn_valid |> count(common.name, true.positive) |> print(n = Inf)
+# bn_valid |> distinct(common.name) |> print(n = Inf)
+# #####################################################
 
 # Objects ----------------------------------------------------------------------
 
@@ -75,6 +73,7 @@ add_sp <- c(
   "Turbine Woosh",
   "Turbine Mechanical",
   "Turbine Boom",
+  "Wind",
   "Rain",
   "Background"
 )
@@ -290,6 +289,23 @@ ui <- page_fluid(
            )) # end false positive option
     
   ), # End validation section
+  
+  # ----------------------------------------------------------------------------
+  # Validate All recordings at a Plot ------------------------------------------
+  # ----------------------------------------------------------------------------
+  
+  # Start the validation row
+  fluidRow(
+    
+    # True positive option
+    column(12, class = "mt-1",
+           actionButton("all_true", "Validate All Recordings at this plot as True Positives",
+                        icon = icon("thumbs-up"),
+                        width = "100%",
+                        class = "btn-primary"
+           ))  # End validate all button
+    
+  ), # End validate all
   
   
   # ----------------------------------------------------------------------------
@@ -936,6 +952,51 @@ server <- function(input, output, session) {
   observeEvent(input$false_pos, {
     record_validation(0)
   }) # End false positive button
+  
+  # Validate all unvalidated recordings of this species at this plot as true positives
+  observeEvent(input$all_true, {
+    
+    # The full row for the recording being viewed
+    vocal <- selected_vocalization()
+    req(nrow(vocal) == 1, !is.na(vocal$plot))
+    
+    # Pull out the full validation data
+    current_validation <- valid_ssion()
+    
+    # Rows for this species and plot that haven't been validated yet
+    rows <- which(
+      current_validation$common.name == vocal$common.name &
+        current_validation$plot == vocal$plot &
+        is.na(current_validation$true.positive)
+    )
+    
+    if(length(rows) == 0){
+      showNotification("No unvalidated recordings left at this plot.", type = "warning")
+      return(NULL)
+    }
+    
+    # Update only those rows, keeping the rest of the data
+    current_validation$true.positive[rows] <- 1
+    current_validation$validated.by[rows] <- paste(validator(), "(bulk)")
+    current_validation$validated.time[rows] <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+    
+    # Update the data 
+    valid_ssion(current_validation)
+    
+    # Trigger autosave 
+    perform_auto_save()
+    
+    showNotification(
+      paste("Marked", length(rows), "recordings at", vocal$plot, "as true positives"),
+      type = "message"
+    )
+    
+    # Go to the next unvalidated recording, wrapping back to the start if needed
+    unval_ids <- selected_species() |> filter(is.na(true.positive)) |> pull(Voc.ID)
+    next_voc <- c(unval_ids[unval_ids > vocal$Voc.ID], unval_ids)[1]
+    if(!is.na(next_voc)) select_voc(next_voc)
+    
+  }) # End validate all
   
   # ----------------------------------------------------------------------------
   # Navigation -----------------------------------------------------------------

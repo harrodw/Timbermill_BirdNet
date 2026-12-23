@@ -91,8 +91,8 @@ print(species_list)
 
 # (Optional) shorter list of common.name to include
 species_list <- c(
-  "Chuck-will's-widow",
-  "Eastern Whip-poor-will"
+  "Eastern Whip-poor-will",
+  "Chuck-will's-widow"
 )
 
 # (Optional) List of common.name to remove
@@ -296,7 +296,8 @@ for(i in 1:nrow(class_to_valid)){
   # Rename the file 
   new_wav_name <- paste0(
     conf_val, "_",
-    plot_id, 
+    plot_id, "_",
+    date,
     "_S", start_sec+1,
     "_E", end_sec-1,
     "_R", rec_count_pad,
@@ -312,16 +313,7 @@ for(i in 1:nrow(class_to_valid)){
     rec_count <- rec_count + 1
     rec_count_pad <- str_pad(rec_count, width = 2, pad = "0")
     # Rename the file
-    new_wav_path <- path(output_dir, sp_file, 
-                         paste0(
-                           conf_val, "_",
-                           plot_id, "_",
-                           date,
-                           "_S", start_sec+1,
-                           "_E", end_sec-1,
-                           "_R", rec_count_pad,
-                           ".wav"
-                         ))
+    new_wav_path <- path(output_dir, sp_file, new_wav_name)
   }       
   
   # Save the new wav
@@ -355,5 +347,4 @@ class_to_valid |>
   # Save as a csv
   write_csv(path(output_dir, output_summary_file))
 # Done :)
-
 

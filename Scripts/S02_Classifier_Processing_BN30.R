@@ -172,11 +172,104 @@ bn_results_flt <- bn_results_morn |>
 glimpse(bn_results_flt)
 bn_results_flt |> count(common.name) |> print(n = Inf)
 
-# 2.4) Save the results  -------------------------------------------------------
+# 2.4) (OPTIONAL) COmbine with the BirdNet V2.4 results for the species that were missed -------------------
+
+# Path to the 2.4 results 
+bn_v24_path <- "/home/will/NCSU/R_Code/Timbermill_BirdNet/Data/bn_naive_species_summary_2_4.csv"
+
+# Read in the data 
+bn_v24_raw <-  read_csv(bn_v24_path)
+
+# View 
+glimpse(bn_v24_raw)
+bn_v24_raw |> count(Species) |> print(n = Inf)
+bn_v24_raw |> pull(File)
+
+# View V3.0 for comparison
+glimpse(bn_results_flt)
+
+# Isolate the latin names and birdnet info
+bn_info <- bn_results_flt |> 
+  select(common.name, latin.name, birdnet.id) |> 
+  distinct()
+bn_info |> print(n = Inf)
+
+# List of species that I need from the V2.4 results
+v24_sp <- c(
+  "Blue_gray Gnatcatcher",
+  "Eastern Wood_Pewee",
+  "Gray Catbird"
+)
+
+# Pull out those recordings and clean the data to match the V3.0 output
+# Note that some of this is redundant but I'm keeping it duplicated for additional flexibility 
+# NOTE: All missed tspecies were bid so I didn't have to do n a separate version for the night taxa.
+# If frogs were missing, I would have to do this twice 
+dct_2026_v24 <- bn_v24_raw |> 
+  # Filter to the species we need 
+  filter(Species %in% v24_sp) |> 
+  # Add new comuns unqiue to V3.0
+  mutate(Species = case_when(
+    Species == "Blue_gray Gnatcatcher" ~ "Blue-grey Gnatcatcher",
+    Species == "Eastern Wood_Pewee" ~ "Eastern Wood Pewee",
+    Species == "Gray Catbird" ~ "Grey Catbird",
+    TRUE ~ Species
+  ),
+  Species = sstr_replace_all(Species, "_", "-"),
+  latin.name = case_when(
+    Species == "Blue-grey Gnatcatcher" ~ "Polioptila caerulea",
+    Species == "Eastern Wood Pewee" ~ "Contopus virens",
+    Species == "Grey Catbird" ~ "Dumetella carolinensis",
+    TRUE ~ Species
+  ),
+  birdnet.id = case_when(
+    Species == "Blue-grey Gnatcatcher" ~ "BN08039",
+    Species == "Eastern Wood Pewee" ~ "BN02542",
+    Species == "Grey Catbird" ~ "BN03380",
+    TRUE ~ Species
+  ),
+  birdnet.model = "V2.4"
+  ) |> 
+  # Rename exisiting columns
+  rename(
+    common.name = Species,
+    taxonomic.group = Class,
+    confidence = Confidence,
+    plot = Plot,
+    plot.type = Plot.Type,
+    start.sec = Start.Sec,
+    end.sec = End.Sec,
+    date = Date,
+    hour = Rec.Hour,
+    audio.file = File
+  ) |> 
+  # Add the morning information
+  left_join(audio_info_morn, by = "audio.file")  |> 
+  # Remove unnessesary columns
+  select(-Rec.Min)
+
+# Filter the bird detections to only the morning
+dct_2026_v24_morn <- dct_2026_v24 |> 
+  filter(taxonomic.group %in% day_taxa & rec.type == "Morning" & date >= bird_start_date)
+
+# View
+glimpse(dct_2026_v24_morn)
+dct_2026_v24_morn |> count(common.name) |> print(n = Inf)
+
+# Combine with the V3.0 Detections 
+bn_2026_full <- bn_results_flt |> 
+  mutate(birdnet.model = "V3.0") |> 
+  bind_rows(dct_2026_v24_morn)
+
+# View
+glimpse(bn_2026_full)
+bn_2026_full |> count(common.name) |> print(n = Inf)
+
+# 2.5) Save the results  -------------------------------------------------------
 
 # Clear unnessesary things from the session
-rm(list = setdiff(ls(), "bn_results_flt"))
+rm(list = setdiff(ls(), "bn_2026_full"))
 
 # Save the summary
 # WARNING! Close other applications before running this line
-write_csv(bn_results_flt, "Data/bn_naive_species_summary_3_0.csv")
+write_csv(bn_2026_full, "Data/bn_naive_species_summary_3_0.csv")
